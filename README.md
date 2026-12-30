@@ -63,3 +63,7 @@ Agents save notes with a Git command locked to this folder, so it cannot commit 
 | `scripts` | Builds the app bundle and its icon. |
 | `skills` | The shared agent skill. |
 | `docs/REQUIREMENTS.md` | Requirements, decisions, and GUI test results. |
+
+## License
+
+[MIT](LICENSE)
