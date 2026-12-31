@@ -17,8 +17,8 @@ struct TaskDetail: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { model.copyPrompt(task) } label: { Label("Copy Agent Prompt", systemImage: "sparkles") }
-                    .help("Copy a prompt for Claude, Codex, or Gemini (⇧⌘C)")
+                Menu { PromptButtons(model: model, task: task) } label: { Label("Copy Agent Prompt", systemImage: "sparkles") } primaryAction: { model.copyPrompt(task) }
+                    .help("Copy the “\(model.store.roles(for: task)[0].label(for: task))” prompt (⇧⌘C). Use the arrow for other roles.")
             }
         }
     }
@@ -153,6 +153,16 @@ struct TaskHeader: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
+            if task.status == .ready, task.problem == nil {
+                HStack(spacing: 10) {
+                    Image(systemName: TaskStatus.ready.symbol).foregroundStyle(TaskStatus.ready.color)
+                    Text("The plan is approved. Hand it to an agent to build.").font(.callout)
+                    Spacer(minLength: 8)
+                    Button("Copy Implement Prompt") { model.copyPrompt(task, .work) }.controlSize(.small)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(TaskStatus.ready.color.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
             if let problem = task.problem {
                 Label("\(problem). Fix it in the editor; the app won't change this file.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)

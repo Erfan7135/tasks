@@ -8,6 +8,8 @@ enum Template {
         "9cb1761dce47c01b38e84e02dfafd53ea3be5261e6ab799041e00c4beda0d93b",
         "a5d5ea5e55d669fcf3a127aa6201d35280d82980eb148c0a8d55a93a508c8921",
         "0b5c4c0b28e79802f08c98189c94589a4b829959f63fedbd3ffbd2f74bb1ad68",
+        "35b27c57fc8d0995e428ce6e0beda5c90d01149243a4ab688a32ec0ab1c364b5",
+        "dd16405e8ce9e96d65bec188f130955cde40438d964ee4af162781008508cca6",
     ]
 
     static let files: [String: String] = [
@@ -35,7 +37,7 @@ enum Template {
         ---
         id: {{ID}}
         title: Untitled
-        status: active            # active | needs_you | paused | blocked | done
+        status: active            # active | needs_you | ready | paused | blocked | done
         waiting_for:              # plan | answer | review; only with needs_you
         mode: auto                # auto | plan | go; chosen by the user
         plan:                     # approved, only after the user says so
@@ -117,6 +119,8 @@ enum Template {
         2. Make the "Checklist" match the plan's steps.
         3. Set `status: needs_you` and `waiting_for: plan`, save your notes (see "Saving your notes"), and stop.
         4. Start only when the header says `plan: approved`, or the user approves in chat (then set it yourself).
+           If you were asked only to plan or review, approval is not a request to build: set `plan: approved`
+           and `status: ready`, save your notes, and stop. Whoever implements it sets `status: active`.
         5. If the user replies with changes, update the plan and propose it again.
         6. If an approved plan must change in a way the user would care about, clear `plan` and propose it again.
 
@@ -151,6 +155,7 @@ enum Template {
         Choose the status honestly:
         - `needs_you`: the user must do something. Set `waiting_for` to `plan`, `answer` (put the question in
           `BLOCKERS.md`), or `review` (say in "Next step" what to check, for example an open PR).
+        - `ready`: the plan is approved and nobody has started building it.
         - `done`: nothing is left for anyone. Work that is unmerged or unchecked is not done.
 
         Only one agent works on this task at a time.

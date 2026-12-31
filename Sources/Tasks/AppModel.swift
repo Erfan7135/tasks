@@ -477,6 +477,14 @@ final class AppModel {
         composeProject = project
     }
 
+    /// Adds files picked with the + button; any type is allowed there.
+    func attachToNewTask(_ urls: [URL]) {
+        let files = urls.map { ($0, ImageData.load($0)) }
+        composeImages += files.compactMap(\.1)
+        let failed = files.filter { $0.1 == nil }.map(\.0.lastPathComponent)
+        if !failed.isEmpty { error = "Could not attach \(failed.joined(separator: ", ")). Files must be readable and at most 50 MB." }
+    }
+
     func setComposeProject(_ name: String) { composeProject = name }
 
     /// Creates a task from the chat box. An agent names it later.
@@ -528,17 +536,21 @@ final class AppModel {
         }
     }
 
-    func copyPrompt(_ t: TaskItem) { copyText(store.prompt(for: t)); show("Prompt copied. Paste it into Claude, Codex, or Gemini.") }
+    /// Copies the prompt for the likeliest next step, or for the role you pick.
+    func copyPrompt(_ t: TaskItem, _ role: PromptRole? = nil) {
+        let role = role ?? store.roles(for: t)[0]
+        copyText(store.prompt(for: t, role: role)); show("“\(role.label(for: t))” prompt copied. Paste it into Claude, Codex, or Gemini.")
+    }
 
     private func show(_ text: String) {
         notice = text
         Task { try? await Task.sleep(for: .seconds(4)); if notice == text { notice = nil } }
     }
 
-    /// Saves images pasted into the editor and returns the Markdown that links to them.
+    /// Saves images and files pasted into the editor and returns the Markdown that links to them.
     func attach(_ images: [ImageData], to d: Document) -> String? {
         guard let t = selected, d.url.path.hasPrefix(t.folder.path + "/") else { return nil }
-        guard d.url.pathExtension.lowercased() == "md" else { error = "Images can only be pasted into Markdown (.md) files."; return nil }
+        guard d.url.pathExtension.lowercased() == "md" else { error = "Images and files can only be added to Markdown (.md) files."; return nil }
         var paths: [String] = []
         guard attempt({ paths = try store.attach(images, in: t.folder) }) else { return nil }
         refreshTask(at: t.id)
@@ -552,7 +564,7 @@ final class AppModel {
 
     func approvePlan(_ t: TaskItem) {
         guard save(), attempt({ try store.approvePlan(t) }) else { return }
-        resume(t.id, "Plan approved.")
+        resume(t.id, "Plan approved. “Implement” is next.")
     }
 
     @discardableResult

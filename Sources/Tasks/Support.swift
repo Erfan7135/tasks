@@ -56,20 +56,27 @@ func copyText(_ s: String) {
 }
 
 extension TaskStatus {
-    var label: String { self == .needsYou ? "Needs You" : rawValue.capitalized }
+    var label: String { switch self { case .needsYou: "Needs You"; case .ready: "Ready to Implement"; default: rawValue.capitalized } }
     var color: Color {
-        switch self { case .needsYou: .purple; case .active: .green; case .paused: .orange; case .blocked: .red; case .done: .secondary }
+        switch self { case .needsYou: .purple; case .ready: .blue; case .active: .green; case .paused: .orange; case .blocked: .red; case .done: .secondary }
     }
     var symbol: String {
         switch self {
         case .needsYou: "hand.raised.fill"
+        case .ready: "play.circle.fill"
         case .active: "circle.inset.filled"
         case .paused: "pause.circle.fill"
         case .blocked: "exclamationmark.octagon.fill"
         case .done: "checkmark.circle.fill"
         }
     }
-    var order: Int { switch self { case .needsYou: 0; case .active: 1; case .blocked: 2; case .paused: 3; case .done: 4 } }
+    var order: Int { switch self { case .needsYou: 0; case .ready: 1; case .active: 2; case .blocked: 3; case .paused: 4; case .done: 5 } }
+}
+
+extension PromptRole {
+    func label(for t: TaskItem) -> String {
+        switch self { case .work: t.planApproved ? "Implement" : "Start or Continue"; case .reviewPlan: "Review Plan"; case .reviewCode: "Review Code" }
+    }
 }
 
 extension PlanMode {

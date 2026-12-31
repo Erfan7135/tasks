@@ -133,11 +133,43 @@ func write(_ s: String, _ t: TaskItem, _ f: String) throws { try s.write(to: t.f
     #expect(try text(t, "PLAN.md").hasPrefix("# Plan\n1. Table\n\n## User's reply (")); #expect(try text(t, "PLAN.md").hasSuffix("No entry means blocked\n"))
     #expect(s.prompt(for: t).contains("STOP") && s.prompt(for: t).contains("and PLAN.md"))
     try s.approvePlan(t); t = try #require(s.read(folder: t.folder))
-    #expect(t.planApproved && t.status == .active); #expect(s.prompt(for: t).contains("I approved PLAN.md") && !s.prompt(for: t).contains("STOP"))
+    #expect(t.planApproved && t.status == .ready); #expect(s.prompt(for: t).contains("I approved PLAN.md") && !s.prompt(for: t).contains("STOP"))
 
     try s.update(t) { $0.set("status", "needs_you"); $0.set("waiting_for", "answer") }
     try s.reply("Use 1600", to: #require(s.read(folder: t.folder))); #expect(try text(t, "BLOCKERS.md").hasSuffix("Use 1600\n"))
     #expect(try !s.prompt(for: s.create(description: "x", mode: .go)).contains("STOP")); #expect(try s.prompt(for: s.create(description: "x", mode: .plan)).contains("Plan first."))
+}
+
+@Test func promptsFollowTheNextStep() throws {
+    let s = try temporaryStore(); defer { try? FileManager.default.removeItem(at: s.root) }
+    var t = try s.create(description: "Limit orders"); #expect(s.roles(for: t) == [.work])
+    func set(_ status: String, _ waiting: String) throws { try s.update(t) { $0.set("title", "Limit"); $0.set("status", status); $0.set("waiting_for", waiting) }; t = try #require(s.read(folder: t.folder)) }
+    try set("needs_you", "plan"); #expect(s.roles(for: t) == [.work, .reviewCode]) // No PLAN.md yet.
+    try write("# Plan", t, "PLAN.md"); #expect(s.roles(for: t) == [.reviewPlan, .work, .reviewCode])
+    let plan = s.prompt(for: t)
+    #expect(plan.contains("PLAN REVIEWER") && plan.contains("`status: ready`") && !plan.contains("step by step") && plan.contains(t.folder.path))
+    try s.approvePlan(t); t = try #require(s.read(folder: t.folder)); #expect(s.roles(for: t) == [.work, .reviewPlan, .reviewCode])
+    #expect(s.prompt(for: t).contains("Set `status: active`") && s.prompt(for: t).contains("approved PLAN.md says to open a PR"))
+    try set("needs_you", "review"); let code = s.prompt(for: t)
+    #expect(s.roles(for: t)[0] == .reviewCode && code.contains("Your role is REVIEWER") && code.contains("every step of PLAN.md") && !code.contains("I approved PLAN.md"))
+}
+
+@Test func headerChangesAreCommittedWithoutAnAgentsUnsavedNotes() throws {
+    let s = try temporaryStore(); defer { try? FileManager.default.removeItem(at: s.root) }
+    let t = try s.create(title: "x"), git = Git(t.folder)
+    try write("draft", t, "LOG.md"); try git.run(["add", "LOG.md"]); try write("new", t, "NOTE.md")
+    try s.update(t) { $0.set("status", "done"); $0.set("priority", "P1") }
+    let last = try #require(git.history(limit: 5).first); #expect(last.subject == "user: status done, priority P1")
+    #expect(try git.files(in: last).map(\.path) == ["PROGRESS.md"])
+    #expect(try git.run(["status", "--porcelain"]) == "M  LOG.md\n?? NOTE.md\n") // Staged and new files stay as they were.
+
+    try write(try text(t, "PROGRESS.md") + "half a sentence", t, "PROGRESS.md")
+    try s.update(t) { $0.set("status", "active") }
+    #expect(try git.history(limit: 5).first == last); #expect(s.read(folder: t.folder)?.status == .active)
+
+    // A Git problem never blocks the change itself.
+    try git.run(["add", "-A"]); try git.run(["commit", "-qm", "agent"]); try write("", t, ".git/index.lock")
+    try s.update(t) { $0.set("status", "paused") }; #expect(s.read(folder: t.folder)?.status == .paused)
 }
 
 @Test func progressComesFromTheChecklistOnly() {

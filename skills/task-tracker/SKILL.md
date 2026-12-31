@@ -32,10 +32,10 @@ In every mode, stop and ask before anything that is hard to undo.
 ## Work on it
 
 1. Read `AGENTS.md` in the task folder and follow it. It has the progress rules. If it asks for a `recovered:` commit at the start, skip that step.
-2. Read `PROGRESS.md` ("Resume here" first), then `README.md` and `BLOCKERS.md`. If `project` is set, also read the file in `<root>/_projects/` whose `name` matches. Look at any images these files link to in `attachments/`; they are part of the request.
-3. Do the product work in the repos listed under "Linked repos", following each repo's own rules.
+2. Read `PROGRESS.md` ("Resume here" first), then `README.md` and `BLOCKERS.md`. If `project` is set, also read the file in `<root>/_projects/` whose `name` matches. Look at any images these files link to in `attachments/`; they are part of the request. Another agent may have revised `PLAN.md` or `PROGRESS.md` between turns in the same chat: always re-read both from disk in full when resuming or after the user says the plan was updated.
+3. Do the product work in the repos listed under "Linked repos", following each repo's own rules. If asked to review/revise a plan or review an implementation, stay read-only on product code and write updates/findings only to the task folder. In that role, approval of the plan approves the document only: set `plan: approved` and `status: ready` with an empty `waiting_for`, save, and stop. Whoever implements it sets `status: active` first. When told it is implemented, review the diff against each `PLAN.md` step and its "Done when" test.
 4. Tick off the "Checklist" and update "Next step" as you go; the user watches them live.
-5. When you stop, use `status: needs_you` with `waiting_for: answer` or `review` if anything is left for the user. Use `done` only when nothing is left; unmerged or unchecked work is not done.
+5. When you stop, use `status: needs_you` with `waiting_for: answer` or `review` if anything is left for the user. Use `done` only when nothing is left; unmerged or unchecked work is not done. If an approved `PLAN.md` or the user asks to open a PR, open it before stopping (unless `PLAN.md` explicitly defers PRs to the end).
 6. Before stopping, update `PROGRESS.md` and save your notes.
 
 ## Save your notes

@@ -125,7 +125,7 @@ public struct TaskStore: Sendable {
                        tags: [String] = [], repos: [String] = [], mode: PlanMode = .auto, images: [ImageData] = []) throws -> TaskItem {
         let title = title.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         var description = description.trimmingCharacters(in: .whitespacesAndNewlines)
-        if description.isEmpty, !images.isEmpty { description = "See the attached images." }
+        if description.isEmpty, !images.isEmpty { description = images.allSatisfy { $0.name == nil } ? "See the attached images." : "See the attached files." }
         guard !title.isEmpty || !description.isEmpty else { throw TaskError("Describe the task.") }
         try prepare()
         let id = String(format: "T-%04d", try highestID() + 1)
@@ -135,7 +135,7 @@ public struct TaskStore: Sendable {
         try fm.copyItem(at: template, to: draft)
         do {
             let pictures = try attach(images, in: draft)
-            if !pictures.isEmpty { description += "\n\n## Attached images\n\n" + Self.markdown(pictures) }
+            if !pictures.isEmpty { description += "\n\n## Attached \(images.allSatisfy { $0.name == nil } ? "images" : "files")\n\n" + Self.markdown(pictures) }
             let rows = repos.isEmpty ? "| None yet | | | |" : repos.map { "| \($0) | | | |" }.joined(separator: "\n")
             let values = ["{{ID}}": id, "{{TITLE}}": title, "{{DESCRIPTION}}": description, "{{REPOS}}": rows, "{{FOLDER}}": final.path]
             for case let url as URL in fm.enumerator(at: draft, includingPropertiesForKeys: nil) ?? .init() {
@@ -193,11 +193,20 @@ public struct TaskStore: Sendable {
         guard var h = Header(try String(contentsOf: url, encoding: .utf8)) else {
             throw TaskError("\(task.id): PROGRESS.md has no valid header, so it was left unchanged.")
         }
-        let before = h.text
+        let before = h.text, old = h
         change(&h)
         guard h.text != before else { return }
         h.set("last_agent", "user"); h.set("updated_at", Self.now())
+        // Save the change in Git only if the file had no unsaved edits, so an agent's half-written notes are never committed.
+        let git = Git(task.folder), clean = git.committed("PROGRESS.md") == before
         try write(h.text, to: url)
+        if clean { try? git.commit(file: "PROGRESS.md", "user: " + Self.summary(from: old, to: h)) }
+    }
+
+    /// For example "status done, priority P1".
+    static func summary(from old: Header, to new: Header) -> String {
+        let keys = ["title", "status", "plan", "mode", "priority", "project", "tags", "archived"].filter { old[$0] != new[$0] }
+        return keys.isEmpty ? "update header" : keys.map { "\($0) \(new[$0].flatMap { $0.isEmpty ? nil : $0 } ?? "none")" }.joined(separator: ", ")
     }
 
     public func setTags(_ tags: [String], on task: TaskItem) throws { try update(task) { $0.set("tags", list: Self.unique(tags)) } }
@@ -233,8 +242,10 @@ public struct TaskStore: Sendable {
 
     // MARK: Handoff
 
-    public func prompt(for t: TaskItem) -> String {
-        """
+    public func prompt(for t: TaskItem, role: PromptRole? = nil) -> String {
+        let role = role ?? roles(for: t)[0]
+        guard role == .work else { return reviewPrompt(for: t, code: role == .reviewCode) }
+        return """
         Work on task \(t.name).
         Task folder: \(t.folder.path)
 
@@ -245,8 +256,31 @@ public struct TaskStore: Sendable {
         5. Keep the "Checklist" and "Next step" in PROGRESS.md current while you work, and save your notes when you stop with exactly:
            git -C "\(t.folder.path)" --git-dir=.git --work-tree=. add -A
            git -C "\(t.folder.path)" --git-dir=.git --work-tree=. commit -m "<agent>: <what changed>"
-           This saves only the notes. If AGENTS.md asks for a `recovered:` commit at the start, skip it. Do not commit, push, or merge in a code repo unless I ask, and never directly on main.
+           This saves only the notes. If AGENTS.md asks for a `recovered:` commit at the start, skip it. Do not commit, push, or merge in a code repo unless I ask\(t.planApproved ? " or the approved PLAN.md says to open a PR" : ""), and never directly on main.
         6. When you stop and something is left for me, set `status: needs_you` and `waiting_for: answer` or `review`. Use `done` only if nothing is left.
+        """
+    }
+
+    private func reviewPrompt(for t: TaskItem, code: Bool) -> String {
+        let job = code ? """
+        3. Your role is REVIEWER. Someone else did the work. Read the code repos but change nothing there: no edits, commits, branches, or PRs unless I ask you to fix something.
+        4. Compare the branches or PRs under "Linked repos" with \(hasPlan(t) ? "every step of PLAN.md" : "the request in README.md"). Give a one-line verdict for each PR, then the problems, most serious first, with file and line. Also flag anything added that was not asked for. Put open findings in BLOCKERS.md.
+        """ : """
+        3. Your role is PLAN REVIEWER. Someone else will build it. Change files only in the task folder: no code, commits, branches, or PRs in the code repos.
+        4. Check every step of PLAN.md against my request and the current code. Correct PLAN.md itself, keep the "Checklist" in step with it, and tell me what you changed and what I still need to decide.
+        """
+        let end = code ? "Set `status: needs_you` and `waiting_for: review`, then stop." : "Set `status: needs_you` and `waiting_for: plan`, then stop. If I approve in chat, that approves the document only: set `plan: approved`, `status: ready`, and an empty `waiting_for`, save your notes, and stop."
+        return """
+        \(code ? "Review the work on" : "Review the plan for") task \(t.name).
+        Task folder: \(t.folder.path)
+
+        1. Read AGENTS.md in that folder and follow it, except where your role below is narrower.
+        2. Read PROGRESS.md ("Resume here" first), README.md, and BLOCKERS.md\(hasPlan(t) ? ", and PLAN.md" : "").\(notes(for: t))\(imageNote(for: t))
+        \(job)
+        5. Save your notes when you stop with exactly:
+           git -C "\(t.folder.path)" --git-dir=.git --work-tree=. add -A
+           git -C "\(t.folder.path)" --git-dir=.git --work-tree=. commit -m "<agent>: <what changed>"
+        6. \(end)
         """
     }
 
@@ -258,8 +292,10 @@ public struct TaskStore: Sendable {
 
     private func imageNote(for t: TaskItem) -> String {
         let folder = t.folder.appendingPathComponent("attachments").path
-        guard let names = try? fm.contentsOfDirectory(atPath: folder), names.contains(where: { Self.imageTypes.contains(($0 as NSString).pathExtension.lowercased()) }) else { return "" }
-        return "\n   Look at the images in \(folder) that these files link to. They are part of my request."
+        let names = ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).filter { !$0.hasPrefix(".") }
+        guard !names.isEmpty else { return "" }
+        let onlyImages = names.allSatisfy { Self.imageTypes.contains(($0 as NSString).pathExtension.lowercased()) }
+        return "\n   \(onlyImages ? "Look at the images" : "Open the files") in \(folder) that these files link to. They are part of my request."
     }
 
     private func notes(for t: TaskItem) -> String {

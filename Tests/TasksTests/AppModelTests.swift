@@ -133,7 +133,7 @@ import Testing
         try await wait("needs you") { m.selected?.waiting == .plan }
         #expect(m.groups.map(\.title) == ["Needs you", "Personal", "Website"])
         m.approvePlan(m.selected!)
-        #expect(m.selected?.planApproved == true && m.selected?.status == .active && m.error == nil); #expect(m.groups.map(\.title) == ["Personal", "Website"])
+        #expect(m.selected?.planApproved == true && m.selected?.status == .ready && m.error == nil); #expect(m.groups.map(\.title) == ["Personal", "Website"])
         #expect(NSPasteboard.general.string(forType: .string)?.contains("I approved PLAN.md") == true)
     }
 
@@ -213,6 +213,33 @@ import Testing
         m.composeText = "No image"; m.compose(in: ""); m.send(); #expect(!m.store.prompt(for: m.selected!).contains("Look at the images"))
     }
 
+    @Test func documentsKeepTheirNameAndReachTheAgent() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source"); try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let sheet = source.appendingPathComponent("Order scope (v2).xlsx"), photo = source.appendingPathComponent("a.png"), code = source.appendingPathComponent("a.swift"), bytes = Data([0x50, 0x4B, 3, 4, 0, 255])
+        try bytes.write(to: sheet); try Self.picture(.red).write(to: photo); try Data("x".utf8).write(to: code)
+
+        // Dropped together, neither is lost. Code files and folders still insert their path.
+        let board = NSPasteboard(name: .init("tasks-test-\(UUID().uuidString)")); defer { board.releaseGlobally() }
+        var got: [ImageData] = []
+        let (_, view) = PasteTextView.make(); view.onImages = { got += $0 }
+        board.clearContents(); board.writeObjects([sheet as NSURL, photo as NSURL])
+        #expect(view.readSelection(from: board, type: .fileURL) && got.map(\.name) == [sheet.lastPathComponent, nil] && view.string.isEmpty)
+        for url in [code, source] { board.clearContents(); board.writeObjects([url as NSURL]); #expect(ImageData.read(board).isEmpty) }
+
+        let m = AppModel(root: root.appendingPathComponent("tasks"))
+        m.composeText = "Make the workbook"; m.composeImages = got; m.attachToNewTask([sheet, code, source])
+        #expect(m.composeImages.count == 4 && m.error?.contains("source") == true); m.error = nil
+        m.send()
+        let t = try #require(m.selected), files = t.folder.appendingPathComponent("attachments")
+        #expect(disk(m, "README.md").hasSuffix("## Attached files\n\n- [Order scope (v2).xlsx](<attachments/Order scope (v2).xlsx>)\n![image-1](attachments/image-1.png)\n- [Order scope (v2)-2.xlsx](<attachments/Order scope (v2)-2.xlsx>)\n- [a.swift](<attachments/a.swift>)\n"))
+        #expect(try Data(contentsOf: files.appendingPathComponent(sheet.lastPathComponent)) == bytes)
+        #expect(try !Git(t.folder).isDirty()); #expect(m.store.prompt(for: t).contains("Open the files in \(files.path)"))
+
+        m.setStatus(.needsYou, t); #expect(m.reply("", images: [ImageData(data: bytes, ext: "xlsx", name: "../x.xlsx")], to: m.selected!))
+        #expect(FileManager.default.fileExists(atPath: files.appendingPathComponent("-x.xlsx").path) && disk(m, "BLOCKERS.md").contains("(<attachments/-x.xlsx>)"))
+    }
+
     @Test func dividersResizeOnlyTheirNeighbors() {
         let all = PanelLayout.order, auto: [PanelSection: CGFloat] = [.changes: 160, .history: 100]
         func layout(_ open: [PanelSection], _ chosen: [PanelSection: CGFloat] = [:], _ space: CGFloat = 600) -> [PanelSection: CGFloat] {
@@ -279,7 +306,7 @@ import Testing
         try outside(named, "# F01 · Opening the register\n\n**Start with location labels** if users see rows but wait for place names.\nThis reviews `a1b2c3d4` and [the log](LOG.md).\n\n## Findings\n\n- [x] Location names need a lookup per ID\n- [ ] Hidden columns delay rows\n  1. Measure `GET /geo/{id}`\n  2. বাংলা নোট: হলো চালানো\n\n| Path | Branch | Files |\n| --- | --- | --- |\n| `web-app` | main | |\n| api-server | feat/limit | 3 |\n\n> Ranking reflects potential work.\n\n```sh\ngit status\n```\n", "F01.md")
         named.preview = true; named.openFile(named.selected!.folder.appendingPathComponent("F01.md"))
         try await wait("changes listed") { named.changes.count == 3 }
-        m.compose(in: "Website"); m.composeText = "This button does nothing on the order list"; m.composeImages = [ImageData(data: Self.picture(.systemTeal), ext: "png"), ImageData(data: Self.picture(.systemOrange), ext: "png")]
+        m.compose(in: "Website"); m.composeText = "This button does nothing on the order list"; m.composeImages = [ImageData(data: Self.picture(.systemTeal), ext: "png"), ImageData(data: Self.picture(.systemOrange), ext: "png"), ImageData(data: Data("x".utf8), ext: "xlsx", name: "Order scope.xlsx")]
         let size = NSSize(width: 1160, height: 700)
         for (name, view, fixed) in [("window", AnyView(ContentView(model: m)), true), ("unnamed", AnyView(ContentView(model: named)), true), ("start", AnyView(StartPage(model: m)), true), ("project", AnyView(ProjectForm(model: m, project: Project(name: "", folders: ["/Users/me/Code/app"]))), false), ("tag", AnyView(TagForm(model: m, id: "T-0001")), false)] {
             let host = NSHostingView(rootView: view)

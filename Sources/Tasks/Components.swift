@@ -75,7 +75,7 @@ struct TaskActions: View {
     var body: some View {
         Button("Copy Task Name") { copyText(task.name) }
         Button("Copy ID and Path") { copyText("\(task.id) (\(task.folder.path))") }
-        Button("Copy Agent Prompt") { model.copyPrompt(task) }
+        PromptMenu(model: model, task: task)
         Divider()
         Picker("Status", selection: Binding(get: { task.status }, set: { model.setStatus($0, task) })) {
             ForEach(TaskStatus.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -94,6 +94,21 @@ struct TaskActions: View {
         Divider()
         Button("Delete Task…", role: .destructive) { model.askToDelete(task) }
     }
+}
+
+/// One prompt for each role that fits the task now, likeliest first.
+struct PromptButtons: View {
+    let model: AppModel
+    let task: TaskItem
+    var body: some View {
+        ForEach(model.store.roles(for: task), id: \.self) { role in Button(role.label(for: task)) { model.copyPrompt(task, role) } }
+    }
+}
+
+struct PromptMenu: View {
+    let model: AppModel
+    let task: TaskItem
+    var body: some View { Menu("Copy Agent Prompt") { PromptButtons(model: model, task: task) } }
 }
 
 struct ProjectPicker: View {

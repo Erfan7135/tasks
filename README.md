@@ -9,8 +9,9 @@ Describe a task in a chat box, then hand it to Claude, Codex, or Gemini. Each ta
 - **Chat-style start:** pick a project and describe the work. The agent names the task, tags it, and writes the checklist.
 - **Plans when they matter:** simple tasks run straight through. Bigger ones are told to stop with a `PLAN.md` for your approval.
 - **Needs You:** tasks waiting for an approval, an answer, or a review rise to the top.
+- **Prompts by role:** copy a Review Plan, Implement, or Review Code prompt, so one agent can plan and another build. An approved plan waits as Ready to Implement.
 - **Explorer, Changes, History:** browse a task's files, commit its notes, and read past commits.
-- **Markdown preview and editor**, with pasted images. Bangla displays, edits, and saves correctly.
+- **Markdown preview and editor**, with pasted images and attached files such as Excel or PDF. Bangla displays, edits, and saves correctly.
 - **Local only:** plain files and Git. No account, database, or telemetry.
 
 ## Build and run
@@ -48,7 +49,7 @@ ln -s ~/.agents/skills/task-tracker ~/.claude/skills/task-tracker
 ├── BLOCKERS.md    Open questions and decisions
 ├── LOG.md         Older progress
 ├── AGENTS.md      Rules every agent follows
-└── attachments/   Pasted images
+└── attachments/   Pasted images and attached files
 ```
 
 Agents save notes with a Git command locked to this folder, so it cannot commit to the code repo they are working in. The rules are written instructions, not enforcement: protect `main` in your code repos.

@@ -3,15 +3,23 @@ import SwiftUI
 import TaskCore
 
 extension ImageData {
-    /// Images on a pasteboard, from a screenshot, a browser, or files in Finder. Empty when it holds text.
+    static let maxFileSize = 50_000_000
+
+    /// Reads an image, or with `types` nil any file, up to 50 MB. Folders are never read.
+    @MainActor static func load(_ url: URL, types: Set<String>? = nil) -> ImageData? {
+        guard let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true, v.fileSize ?? 0 <= maxFileSize else { return nil }
+        let ext = url.pathExtension.lowercased(), convert = ["heic", "tiff", "tif", "bmp"].contains(ext)
+        guard types?.contains(ext) != false || convert || TaskStore.imageTypes.contains(ext), let data = try? Data(contentsOf: url) else { return nil }
+        if TaskStore.imageTypes.contains(ext) { return ImageData(data: data, ext: ext) }
+        if convert, let image = png(data) { return image }
+        return ImageData(data: data, ext: ext, name: url.lastPathComponent)
+    }
+
+    /// Images and documents on a pasteboard, from a screenshot, a browser, or Finder. Empty when it holds text.
     @MainActor static func read(_ board: NSPasteboard) -> [ImageData] {
         let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         if !files.isEmpty {
-            return files.compactMap { url in
-                guard let data = try? Data(contentsOf: url) else { return nil }
-                let ext = url.pathExtension.lowercased()
-                return TaskStore.imageTypes.contains(ext) ? ImageData(data: data, ext: ext) : ["heic", "tiff", "tif", "bmp"].contains(ext) ? png(data) : nil
-            }
+            return files.compactMap { load($0, types: TaskStore.documentTypes) }
         }
         // Word and Excel put a picture of the text beside the text itself; the text is what people want.
         if board.string(forType: .string)?.isEmpty == false { return [] }
@@ -24,7 +32,7 @@ extension ImageData {
     }
 }
 
-/// A plain-text view that hands over pasted or dropped images instead of ignoring them.
+/// A plain-text view that hands over pasted or dropped images and documents instead of ignoring them.
 final class PasteTextView: NSTextView {
     var onImages: (([ImageData]) -> Void)?
 
@@ -76,13 +84,23 @@ struct ImageStrip: View {
         FlowLayout(spacing: 8) {
             ForEach(Array(images.enumerated()), id: \.element.id) { i, image in
                 ZStack(alignment: .topTrailing) {
-                    Image(nsImage: NSImage(data: image.data) ?? NSImage()).resizable().scaledToFill()
-                        .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 9))
+                    if let name = image.name {
+                        VStack(spacing: 5) {
+                            Image(systemName: "doc").font(.system(size: 18)).foregroundStyle(.secondary)
+                            Text(name).font(.caption2).lineLimit(1).truncationMode(.middle)
+                        }
+                        .padding(.horizontal, 8).frame(width: 120, height: 64)
                         .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.15)) }
-                        .accessibilityLabel("Image \(i + 1)")
+                        .help(name).accessibilityElement(children: .ignore).accessibilityLabel(name)
+                    } else {
+                        Image(nsImage: NSImage(data: image.data) ?? NSImage()).resizable().scaledToFill()
+                            .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 9))
+                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.15)) }
+                            .accessibilityLabel("Image \(i + 1)")
+                    }
                     Button { images.removeAll { $0.id == image.id } } label: {
                         Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.65))
-                    }.buttonStyle(.plain).padding(3).help("Remove image").accessibilityLabel("Remove image \(i + 1)")
+                    }.buttonStyle(.plain).padding(3).help("Remove").accessibilityLabel("Remove \(image.name ?? "image \(i + 1)")")
                 }
             }
         }

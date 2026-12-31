@@ -1,7 +1,7 @@
 import Foundation
 
 public enum TaskStatus: String, CaseIterable, Sendable {
-    case needsYou = "needs_you", active, paused, blocked, done
+    case needsYou = "needs_you", ready, active, paused, blocked, done
 
     /// Accepts small variations such as "Needs you".
     init?(loose s: String) {

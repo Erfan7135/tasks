@@ -48,9 +48,9 @@ public struct Git: Sendable {
     }
 
     /// Uses the person's own Git identity, or a local fallback if none is set.
-    private func commit(_ message: String) throws {
+    private func commit(_ message: String, only file: String? = nil) throws {
         let known = (try? run(["config", "user.email"])) != nil
-        try run((known ? [] : ["-c", "user.name=Tasks", "-c", "user.email=tasks@localhost"]) + ["commit", "-q", "-m", message])
+        try run((known ? [] : ["-c", "user.name=Tasks", "-c", "user.email=tasks@localhost"]) + ["commit", "-q", "-m", message] + (file.map { ["--only", "--", $0] } ?? []))
     }
 
     public func initialize(message: String) throws {
@@ -69,6 +69,12 @@ public struct Git: Sendable {
         try commit("checkpoint: " + (note.isEmpty ? "progress saved" : note))
         return true
     }
+
+    /// The file's text in the last commit, or nil if there is none.
+    func committed(_ file: String) -> String? { try? run(["show", "HEAD:./\(file)"]) }
+
+    /// Commits one file and leaves everything else, staged or not, as it was.
+    func commit(file: String, _ message: String) throws { try commit(message, only: file) }
 
     private static let diffOptions = ["--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"]
     private var hasHead: Bool { (try? run(["rev-parse", "-q", "--verify", "HEAD"])) != nil }

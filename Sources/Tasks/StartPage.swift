@@ -91,9 +91,12 @@ struct Composer: View {
                 }
             }
             HStack(spacing: 8) {
-                Button { model.composeFolders += chooseFolders().filter { !model.composeFolders.contains($0) } } label: {
+                Menu {
+                    Button("Attach Files…") { model.attachToNewTask(chooseFiles()) }
+                    Button("Add Code Folder…") { model.composeFolders += chooseFolders().filter { !model.composeFolders.contains($0) } }
+                } label: {
                     Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 28, height: 28).background(Color.primary.opacity(0.06), in: Circle()).contentShape(Circle())
-                }.buttonStyle(.plain).help("Add a code folder").accessibilityLabel("Add a code folder")
+                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Attach files or add a code folder").accessibilityLabel("Attach files or add a code folder")
                 Menu {
                     Picker("Project", selection: Binding(get: { model.composeProject }, set: { model.setComposeProject($0) })) {
                         Text("No project").tag("")
@@ -131,6 +134,12 @@ struct Composer: View {
         .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.primary.opacity(0.14)) }
         .shadow(color: .black.opacity(0.07), radius: 12, y: 4)
     }
+}
+
+@MainActor func chooseFiles() -> [URL] {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = false; panel.canChooseFiles = true; panel.allowsMultipleSelection = true; panel.prompt = "Attach"
+    return panel.runModal() == .OK ? panel.urls : []
 }
 
 @MainActor func chooseFolders() -> [String] {

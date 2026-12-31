@@ -10,6 +10,16 @@ public enum Waiting: String, Sendable {
     case plan, answer, review
 }
 
+/// What the person wants the next agent to do.
+public enum PromptRole: CaseIterable, Sendable {
+    /// Start, continue, or build an approved plan.
+    case work
+    /// Check and correct PLAN.md; someone else builds it.
+    case reviewPlan
+    /// Check finished work against the plan or request.
+    case reviewCode
+}
+
 /// Progress read from the notes agents already keep in PROGRESS.md.
 public struct Progress: Equatable, Sendable {
     public var done = 0, total = 0
@@ -40,7 +50,7 @@ extension TaskStore {
 
     public func approvePlan(_ t: TaskItem) throws {
         guard hasPlan(t) else { throw TaskError("There is no PLAN.md to approve yet.") }
-        try update(t) { $0.set("plan", "approved"); $0.set("status", TaskStatus.active.rawValue); $0.set("waiting_for", "") }
+        try update(t) { $0.set("plan", "approved"); $0.set("status", TaskStatus.ready.rawValue); $0.set("waiting_for", "") }
     }
 
     /// Saves the person's reply where the next agent will read it, and makes the task active again.
@@ -55,13 +65,19 @@ extension TaskStore {
         try update(t) { $0.set("status", TaskStatus.active.rawValue); $0.set("waiting_for", "") }
     }
 
+    /// The prompts that make sense for a task now, with the likeliest next step first.
+    public func roles(for t: TaskItem) -> [PromptRole] {
+        let next: PromptRole = t.status == .needsYou && t.waiting == .plan && hasPlan(t) ? .reviewPlan : t.status == .needsYou && t.waiting == .review ? .reviewCode : .work
+        return [next] + PromptRole.allCases.filter { $0 != next && ($0 != .reviewPlan || hasPlan(t)) && ($0 != .reviewCode || t.isNamed) }
+    }
+
     /// The part of the agent prompt that says whether to plan, stop, or build.
     func approach(for t: TaskItem) -> String {
         let propose = """
         write PLAN.md (goal, steps, decisions I need to make with your recommendation for each, risks), \
         set `status: needs_you` and `waiting_for: plan`, save your notes (step 5), and STOP. Change no product code until I approve
         """
-        if t.planApproved { return "I approved PLAN.md. Follow it step by step and tick off the checklist as you go. If it must change in a way that matters, stop and ask me again." }
+        if t.planApproved { return "I approved PLAN.md. Set `status: active`, then follow it step by step and tick off the checklist as you go. If it must change in a way that matters, stop and ask me again." }
         switch t.mode {
         case .plan: return "Plan first. Before any product code, \(propose)."
         case .go: return "Do it without stopping for plan approval. Write any assumption you make in BLOCKERS.md, and still stop before anything that is hard to undo."
